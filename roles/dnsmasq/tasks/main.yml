@@ -1,0 +1,18 @@
+- name: dnsmasq installieren
+  ansible.builtin.apt:
+    name: dnsmasq
+    state: present
+
+- name: AG-Konfiguration fuer dnsmasq ablegen
+  ansible.builtin.template:
+    src: ag.conf.j2
+    dest: /etc/dnsmasq.d/ag.conf
+    mode: "0644"
+    validate: dnsmasq --test --conf-file=%s
+  notify: dnsmasq neu starten
+
+- name: dnsmasq starten und beim Booten aktivieren
+  ansible.builtin.service:
+    name: dnsmasq
+    state: started
+    enabled: true

@@ -1,0 +1,5 @@
+---
+samba_freigabe: austausch
+samba_pfad: /srv/austausch
+# Dateien, die so viele Tage nicht mehr angefasst wurden, werden nachts geloescht
+samba_aufbewahrung_tage: 30

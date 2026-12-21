@@ -1,0 +1,18 @@
+{
+  "_kommentar": "Verwaltet durch Ansible (Repository ag-server). Schluessel mit _ am Anfang ignoriert MeshCentral.",
+  "settings": {
+    "cert": "{{ meshcentral_fqdn }}",
+    "port": 443,
+    "redirPort": 0,
+    "mpsPort": 0,
+    "WANonly": true,
+    "selfUpdate": false
+  },
+  "domains": {
+    "": {
+      "title": "Robotik-AG",
+      "title2": "Fernwartung",
+      "newAccounts": false
+    }
+  }
+}

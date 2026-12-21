@@ -1,0 +1,11 @@
+# Verwaltet durch Ansible (Repository ag-server)
+[Unit]
+Description=Austausch-Freigabe jede Nacht aufraeumen
+
+[Timer]
+OnCalendar=*-*-* 03:00
+# War der Server nachts aus, wird das Aufraeumen beim naechsten Start nachgeholt
+Persistent=true
+
+[Install]
+WantedBy=timers.target

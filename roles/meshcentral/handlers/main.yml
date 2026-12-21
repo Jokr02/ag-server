@@ -1,0 +1,4 @@
+- name: MeshCentral neu starten
+  community.docker.docker_compose_v2:
+    project_src: "{{ meshcentral_dir }}"
+    state: restarted

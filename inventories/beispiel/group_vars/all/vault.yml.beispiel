@@ -1,0 +1,8 @@
+# Beispiel OHNE echte Werte. Die echte Datei heisst vault.yml und ist immer
+# mit ansible-vault verschluesselt. Nie unverschluesselt committen!
+vault_agadmin_sudo_passwort: "AENDERN"
+vault_forgejo_admin_passwort: "AENDERN"
+vault_forgejo_startpasswoerter:
+  rob01: "AENDERN-mindestens-10-Zeichen"
+  rob02: "AENDERN-mindestens-10-Zeichen"
+vault_clonezilla_passwort_hash: "AENDERN (Ausgabe von openssl passwd -6)"

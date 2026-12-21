@@ -1,0 +1,9 @@
+# Aus dem AG-Netz erreichbare Dienste
+firewall_tcp_ports:
+  - { port: 22, kommentar: "SSH" }
+  - { port: 53, kommentar: "DNS" }
+  - { port: 3142, kommentar: "apt-cacher-ng" }
+  - { port: 3000, kommentar: "Forgejo Web" }
+  - { port: 2222, kommentar: "Forgejo SSH" }
+firewall_udp_ports:
+  - { port: 53, kommentar: "DNS" }

@@ -1,0 +1,4 @@
+---
+# Ablage fuer Clonezilla-Images (nur SFTP, eingesperrt)
+clonezilla_user: clonezilla
+clonezilla_chroot: /srv/clonezilla

@@ -1,0 +1,17 @@
+- name: apt-cacher-ng installieren
+  ansible.builtin.apt:
+    name: apt-cacher-ng
+    state: present
+
+- name: AG-Konfiguration fuer apt-cacher-ng ablegen
+  ansible.builtin.template:
+    src: ag.conf.j2
+    dest: /etc/apt-cacher-ng/zz_ag.conf
+    mode: "0644"
+  notify: apt-cacher-ng neu starten
+
+- name: apt-cacher-ng starten und beim Booten aktivieren
+  ansible.builtin.service:
+    name: apt-cacher-ng
+    state: started
+    enabled: true

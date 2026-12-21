@@ -1,0 +1,4 @@
+# Feste Version; Update = Nummer aendern und Playbook laufen lassen
+meshcentral_version: "1.3.2"
+meshcentral_fqdn: "mesh.{{ domain }}"
+meshcentral_dir: /opt/ag/meshcentral

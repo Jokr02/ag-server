@@ -1,0 +1,4 @@
+- name: apt-cacher-ng neu starten
+  ansible.builtin.service:
+    name: apt-cacher-ng
+    state: restarted

@@ -1,0 +1,37 @@
+# Verwaltet durch Ansible (Repository ag-server) - Aenderungen hier gehen verloren
+[global]
+   workgroup = WORKGROUP
+   server string = AG-Server
+   server role = standalone server
+   # Nur im AG-Netz lauschen und nur von dort Verbindungen annehmen
+   interfaces = lo {{ ansible_facts['default_ipv4']['interface'] }}
+   bind interfaces only = yes
+   hosts allow = 127.0.0.1 {{ ag_netz }}
+   hosts deny = 0.0.0.0/0
+   # Gaeste ohne Passwort, alles laeuft als Benutzer nobody
+   map to guest = Bad User
+   guest account = nobody
+   # Kein altes NetBIOS, nur SMB2/3 ueber Port 445
+   disable netbios = yes
+   smb ports = 445
+   server min protocol = SMB2_10
+   # Keine Drucker
+   load printers = no
+   printing = bsd
+   printcap name = /dev/null
+   disable spoolss = yes
+   logging = file
+   log file = /var/log/samba/log.%m
+   max log size = 1000
+
+[{{ samba_freigabe }}]
+   comment = Dateiaustausch Robotik-AG (Loeschung nach {{ samba_aufbewahrung_tage }} Tagen)
+   path = {{ samba_pfad }}
+   browseable = yes
+   read only = no
+   guest ok = yes
+   guest only = yes
+   force user = nobody
+   force group = nogroup
+   create mask = 0664
+   directory mask = 0775

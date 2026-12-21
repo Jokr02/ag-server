@@ -1,0 +1,9 @@
+# Hauptversion; das Image bekommt damit automatisch alle Patch-Updates dieser Linie
+forgejo_version: "15"
+forgejo_dir: /opt/ag/forgejo
+forgejo_domain: "{{ server_hostname }}.{{ domain }}"
+forgejo_http_port: 3000
+forgejo_ssh_port: 2222
+forgejo_admin_user: agadmin
+forgejo_admin_email: "agadmin@{{ domain }}"
+forgejo_admin_passwort: "{{ vault_forgejo_admin_passwort }}"

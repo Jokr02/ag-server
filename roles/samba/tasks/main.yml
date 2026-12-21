@@ -1,0 +1,73 @@
+---
+- name: Samba installieren
+  ansible.builtin.apt:
+    name: samba
+    state: present
+
+- name: Ordner der Freigabe
+  ansible.builtin.file:
+    path: "{{ samba_pfad }}"
+    state: directory
+    owner: nobody
+    group: nogroup
+    mode: "0775"
+
+- name: Hinweisdatei fuer die Schueler
+  ansible.builtin.copy:
+    dest: "{{ samba_pfad }}/LIESMICH.txt"
+    content: |
+      Austausch-Ordner der Robotik-AG
+
+      Hier koennt ihr Dateien untereinander austauschen.
+      Dateien, die {{ samba_aufbewahrung_tage }} Tage lang niemand angefasst hat, werden automatisch geloescht.
+      Dieser Ordner ist KEIN Speicherort fuer eure Projekte: Projekte gehoeren nach Forgejo.
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Samba-Konfiguration
+  ansible.builtin.template:
+    src: smb.conf.j2
+    dest: /etc/samba/smb.conf
+    mode: "0644"
+    validate: testparm -s %s
+  notify: Samba neu starten
+
+- name: NetBIOS-Dienst abschalten (nicht benoetigt)
+  ansible.builtin.systemd_service:
+    name: nmbd
+    state: stopped
+    enabled: false
+
+- name: Samba laeuft
+  ansible.builtin.systemd_service:
+    name: smbd
+    state: started
+    enabled: true
+
+- name: Firewall - SMB nur aus dem AG-Netz
+  community.general.ufw:
+    rule: allow
+    port: "445"
+    proto: tcp
+    from_ip: "{{ ag_netz }}"
+    comment: Samba austausch
+
+- name: Aufraeum-Dienst und -Timer
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - { src: aufraeumen.service.j2, dest: ag-austausch-aufraeumen.service }
+    - { src: aufraeumen.timer.j2, dest: ag-austausch-aufraeumen.timer }
+  notify: systemd neu laden
+
+- name: Handler jetzt ausfuehren
+  ansible.builtin.meta: flush_handlers
+
+- name: Aufraeum-Timer aktivieren
+  ansible.builtin.systemd_service:
+    name: ag-austausch-aufraeumen.timer
+    state: started
+    enabled: true

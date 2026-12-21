@@ -1,0 +1,36 @@
+# Verwaltet durch Ansible (Repository ag-server) - nicht von Hand aendern
+
+# --- DNS ---
+# Nur auf der AG-Netzwerkkarte lauschen
+interface={{ ansible_facts['default_ipv4']['interface'] }}
+bind-interfaces
+# Keine unvollstaendigen oder privaten Rueckwaertsanfragen ins Internet schicken
+domain-needed
+bogus-priv
+# Upstream-DNS fest vorgeben statt /etc/resolv.conf zu lesen
+no-resolv
+{% for s in upstream_dns %}
+server={{ s }}
+{% endfor %}
+# Lokale Domain wird nur hier beantwortet
+local=/{{ domain }}/
+domain={{ domain }}
+expand-hosts
+address=/{{ server_hostname }}.{{ domain }}/{{ server_ip }}
+# Weitere Namen fuer den Server (Liste server_aliases in vars.yml)
+{% for alias in server_aliases | default([]) %}
+address=/{{ alias }}.{{ domain }}/{{ server_ip }}
+{% endfor %}
+
+{% if dhcp_enabled %}
+# --- DHCP ---
+dhcp-authoritative
+dhcp-range={{ dhcp_start }},{{ dhcp_end }},{{ dhcp_lease }}
+dhcp-option=option:router,{{ ag_gateway }}
+dhcp-option=option:dns-server,{{ server_ip }}
+{% for h in dhcp_reservierungen %}
+dhcp-host={{ h.mac }},{{ h.name }},{{ h.ip }}
+{% endfor %}
+{% else %}
+# DHCP ist ausgeschaltet (dhcp_enabled: false)
+{% endif %}

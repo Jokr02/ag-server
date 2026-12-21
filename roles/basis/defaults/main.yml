@@ -1,0 +1,8 @@
+basis_pakete:
+  - qemu-guest-agent
+  - unattended-upgrades
+  - ca-certificates
+  - curl
+  - git
+  - htop
+  - vim

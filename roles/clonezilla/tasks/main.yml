@@ -1,0 +1,35 @@
+---
+- name: Konto fuer Clonezilla (keine Shell, nur SFTP)
+  ansible.builtin.user:
+    name: "{{ clonezilla_user }}"
+    comment: "Clonezilla-Image-Ablage"
+    shell: /usr/sbin/nologin
+    home: "{{ clonezilla_chroot }}/images"
+    create_home: false
+    password: "{{ vault_clonezilla_passwort_hash }}"
+    update_password: always
+
+- name: Chroot-Ordner (muss root gehoeren, sonst verweigert sshd die Anmeldung)
+  ansible.builtin.file:
+    path: "{{ clonezilla_chroot }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Image-Ordner (hier schreibt Clonezilla)
+  ansible.builtin.file:
+    path: "{{ clonezilla_chroot }}/images"
+    state: directory
+    owner: "{{ clonezilla_user }}"
+    group: "{{ clonezilla_user }}"
+    mode: "0750"
+
+- name: SSH-Regeln fuer das Clonezilla-Konto
+  ansible.builtin.template:
+    src: sshd-clonezilla.conf.j2
+    dest: /etc/ssh/sshd_config.d/60-clonezilla.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: SSH pruefen und neu laden

@@ -1,0 +1,8 @@
+# Verwaltet durch Ansible (Repository ag-server)
+[Unit]
+Description=Austausch-Freigabe aufraeumen (aelter als {{ samba_aufbewahrung_tage }} Tage)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/find {{ samba_pfad }} -mindepth 1 -type f -ctime +{{ samba_aufbewahrung_tage }} ! -name LIESMICH.txt -delete
+ExecStart=/usr/bin/find {{ samba_pfad }} -mindepth 1 -type d -empty -delete

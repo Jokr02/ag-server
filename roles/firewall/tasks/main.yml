@@ -1,0 +1,44 @@
+- name: ufw installieren
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+
+- name: TCP-Dienste aus dem AG-Netz erlauben
+  community.general.ufw:
+    rule: allow
+    proto: tcp
+    from_ip: "{{ ag_netz }}"
+    to_port: "{{ item.port | string }}"
+    comment: "{{ item.kommentar }}"
+  loop: "{{ firewall_tcp_ports }}"
+
+- name: UDP-Dienste aus dem AG-Netz erlauben
+  community.general.ufw:
+    rule: allow
+    proto: udp
+    from_ip: "{{ ag_netz }}"
+    to_port: "{{ item.port | string }}"
+    comment: "{{ item.kommentar }}"
+  loop: "{{ firewall_udp_ports }}"
+
+- name: DHCP-Anfragen auf der AG-Netzwerkkarte erlauben
+  community.general.ufw:
+    rule: allow
+    direction: in
+    interface: "{{ ansible_facts['default_ipv4']['interface'] }}"
+    proto: udp
+    to_port: "67"
+    comment: "DHCP"
+  when: dhcp_enabled
+
+- name: Standard - eingehend verbieten, ausgehend erlauben
+  community.general.ufw:
+    direction: "{{ item.richtung }}"
+    policy: "{{ item.regel }}"
+  loop:
+    - { richtung: incoming, regel: deny }
+    - { richtung: outgoing, regel: allow }
+
+- name: Firewall einschalten
+  community.general.ufw:
+    state: enabled

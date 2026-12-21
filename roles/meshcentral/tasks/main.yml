@@ -1,0 +1,24 @@
+- name: Ordner fuer MeshCentral
+  ansible.builtin.file:
+    path: "{{ meshcentral_dir }}/{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: [".", data, files, backups]
+
+- name: MeshCentral-Konfiguration
+  ansible.builtin.template:
+    src: config.json.j2
+    dest: "{{ meshcentral_dir }}/data/config.json"
+    mode: "0600"
+  notify: MeshCentral neu starten
+
+- name: Compose-Datei
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ meshcentral_dir }}/compose.yml"
+    mode: "0644"
+
+- name: MeshCentral starten
+  community.docker.docker_compose_v2:
+    project_src: "{{ meshcentral_dir }}"
+    state: present

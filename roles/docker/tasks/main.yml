@@ -1,0 +1,36 @@
+- name: Docker-Paketquelle einrichten
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/debian
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: stable
+    architectures: amd64
+    signed_by: https://download.docker.com/linux/debian/gpg
+
+- name: Docker und Compose-Plugin installieren
+  ansible.builtin.apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-buildx-plugin
+      - docker-compose-plugin
+    state: present
+    update_cache: true
+
+- name: Docker-Logs automatisch rotieren
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    content: |
+      {
+        "log-driver": "local"
+      }
+    mode: "0644"
+  notify: Docker neu starten
+
+- name: Docker starten und beim Booten aktivieren
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true

@@ -1,0 +1,14 @@
+- name: AG-Server einrichten
+  hosts: server
+  become: true
+  roles:
+    - basis
+    - apt_cacher
+    - dnsmasq
+    - firewall
+    - docker
+    - forgejo
+    - forgejo_ag
+    - samba
+    - meshcentral
+    - clonezilla

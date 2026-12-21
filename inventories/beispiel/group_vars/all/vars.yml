@@ -1,0 +1,32 @@
+# Beispiel: setup.sh erzeugt daraus inventories/<umgebung>
+umgebung: schule
+domain: ag.internal          # fest lassen, Starter und Zertifikat haengen daran
+zeitzone: Europe/Berlin
+
+# Netz der AG-FritzBox
+ag_netz: 192.168.178.0/24
+ag_gateway: 192.168.178.1
+upstream_dns:
+  - 192.168.178.1
+
+# Server
+server_hostname: ag-server   # fest lassen
+server_ip: 192.168.178.10
+server_aliases:
+  - mesh
+# DHCP: true  = ag-server verteilt Adressen (DHCP in der FritzBox aus)
+#       false = FritzBox verteilt Adressen und nennt ag-server als DNS
+dhcp_enabled: false
+dhcp_start: 192.168.178.100
+dhcp_end: 192.168.178.199
+dhcp_reservierungen: []
+
+# Verbindung fuer Ansible
+ansible_user: agadmin
+ansible_ssh_private_key_file: ~/.ssh/ag_admin
+ansible_become_password: "{{ vault_agadmin_sudo_passwort }}"
+
+# Forgejo: Schuelerkonten (Pseudonyme, Zuordnung nur auf Papier)
+forgejo_schueler:
+  - rob01
+  - rob02

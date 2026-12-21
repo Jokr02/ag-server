@@ -1,0 +1,4 @@
+- name: dnsmasq neu starten
+  ansible.builtin.service:
+    name: dnsmasq
+    state: restarted

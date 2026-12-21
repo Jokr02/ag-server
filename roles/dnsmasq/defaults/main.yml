@@ -1,0 +1,8 @@
+# Sicherer Standard: DHCP aus. Einschalten nur in der Umgebungsdatei.
+dhcp_enabled: false
+dhcp_start: ""
+dhcp_end: ""
+dhcp_lease: 12h
+# Feste Zuordnungen, Beispiel:
+#   - { mac: "bc:24:11:aa:bb:cc", name: "ag-client-01", ip: "10.20.30.101" }
+dhcp_reservierungen: []

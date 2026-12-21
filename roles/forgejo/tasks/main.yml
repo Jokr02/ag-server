@@ -1,0 +1,60 @@
+- name: Python-YAML fuer das Compose-Modul installieren
+  ansible.builtin.apt:
+    name: python3-yaml
+    state: present
+
+- name: Forgejo-Ordner anlegen
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "1000"
+    group: "1000"
+    mode: "0750"
+  loop:
+    - "{{ forgejo_dir }}"
+    - "{{ forgejo_dir }}/data"
+
+- name: Compose-Datei ablegen
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ forgejo_dir }}/compose.yml"
+    mode: "0640"
+
+- name: Forgejo starten bzw. aktualisieren
+  community.docker.docker_compose_v2:
+    project_src: "{{ forgejo_dir }}"
+    state: present
+    pull: always
+
+- name: Warten bis Forgejo antwortet
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ forgejo_http_port }}/api/healthz"
+  register: forgejo_health
+  until: forgejo_health.status == 200
+  retries: 30
+  delay: 2
+
+- name: Forgejo-Admin anlegen (falls noch nicht vorhanden)
+  ansible.builtin.command:
+    argv:
+      - docker
+      - exec
+      - -u
+      - git
+      - forgejo
+      - forgejo
+      - admin
+      - user
+      - create
+      - --admin
+      - --username
+      - "{{ forgejo_admin_user }}"
+      - --email
+      - "{{ forgejo_admin_email }}"
+      - --password
+      - "{{ forgejo_admin_passwort }}"
+      - --must-change-password=false
+  register: forgejo_admin
+  changed_when: forgejo_admin.rc == 0
+  failed_when: forgejo_admin.rc != 0 and 'already exists' not in forgejo_admin.stderr
+  no_log: true

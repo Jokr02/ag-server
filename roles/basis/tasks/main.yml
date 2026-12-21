@@ -1,0 +1,40 @@
+- name: Hostname setzen
+  ansible.builtin.hostname:
+    name: "{{ server_hostname }}"
+
+- name: Zeitzone setzen
+  community.general.timezone:
+    name: "{{ zeitzone }}"
+
+- name: Paketlisten aktualisieren und System auf den neuesten Stand bringen
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+    upgrade: dist
+
+- name: Basispakete installieren
+  ansible.builtin.apt:
+    name: "{{ basis_pakete }}"
+    state: present
+
+- name: Automatische Sicherheitsupdates einschalten
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    mode: "0644"
+
+- name: QEMU-Gastagent starten
+  ansible.builtin.service:
+    name: qemu-guest-agent
+    state: started
+
+- name: SSH nur mit Schluessel (Passwort-Login aus)
+  ansible.builtin.template:
+    src: sshd-haertung.conf.j2
+    dest: /etc/ssh/sshd_config.d/10-haertung.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: SSH pruefen und neu laden

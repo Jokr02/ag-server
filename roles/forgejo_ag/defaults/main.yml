@@ -1,0 +1,7 @@
+---
+# API von Forgejo, von ag-server selbst aus angesprochen
+forgejo_api: http://localhost:3000/api/v1
+forgejo_ag_admin: agadmin
+forgejo_org: robotik-ag
+forgejo_org_name: Robotik-AG
+forgejo_schueler: []

@@ -1,0 +1,99 @@
+---
+- name: Forgejo-Organisation, Konten und Team ueber die API einrichten
+  module_defaults:
+    ansible.builtin.uri:
+      user: "{{ forgejo_ag_admin }}"
+      password: "{{ vault_forgejo_admin_passwort }}"
+      force_basic_auth: true
+      body_format: json
+  block:
+    - name: Warten, bis Forgejo antwortet
+      ansible.builtin.uri:
+        url: "{{ forgejo_api }}/version"
+      register: ag_version
+      until: ag_version.status == 200
+      retries: 30
+      delay: 2
+
+    # --- Organisation ---
+    - name: Organisation abfragen
+      ansible.builtin.uri:
+        url: "{{ forgejo_api }}/orgs/{{ forgejo_org }}"
+        status_code: [200, 404]
+      register: ag_org
+
+    - name: Organisation anlegen
+      ansible.builtin.uri:
+        url: "{{ forgejo_api }}/orgs"
+        method: POST
+        body:
+          username: "{{ forgejo_org }}"
+          full_name: "{{ forgejo_org_name }}"
+          visibility: private
+        status_code: 201
+      when: ag_org.status == 404
+      changed_when: true
+
+    # --- Schuelerkonten ---
+    - name: Vorhandene Schuelerkonten abfragen
+      ansible.builtin.uri:
+        url: "{{ forgejo_api }}/users/{{ item }}"
+        status_code: [200, 404]
+      loop: "{{ forgejo_schueler }}"
+      register: ag_konto_check
+
+    - name: Fehlende Schuelerkonten anlegen (Startpasswort, muss geaendert werden)
+      ansible.builtin.uri:
+        url: "{{ forgejo_api }}/admin/users"
+        method: POST
+        body:
+          username: "{{ item }}"
+          email: "{{ item }}@{{ domain }}"
+          password: "{{ vault_forgejo_startpasswoerter[item] }}"
+          must_change_password: true
+          send_notify: false
+        status_code: 201
+      loop: "{{ ag_konto_check.results | selectattr('status', 'equalto', 404) | map(attribute='item') | list }}"
+      changed_when: true
+      no_log: true
+
+    # --- Team "alle": Lesen in allen Repos der Organisation ---
+    - name: Teams der Organisation abfragen
+      ansible.builtin.uri:
+        url: "{{ forgejo_api }}/orgs/{{ forgejo_org }}/teams"
+      register: ag_teams
+
+    - name: Team alle anlegen
+      ansible.builtin.uri:
+        url: "{{ forgejo_api }}/orgs/{{ forgejo_org }}/teams"
+        method: POST
+        body:
+          name: alle
+          description: Alle Schueler, lesen in allen Repos
+          permission: read
+          includes_all_repositories: true
+          can_create_org_repo: false
+          units: [repo.code, repo.issues, repo.pulls, repo.releases, repo.wiki]
+        status_code: 201
+      when: "'alle' not in (ag_teams.json | map(attribute='name') | list)"
+      changed_when: true
+      register: ag_team_neu
+
+    - name: ID des Teams alle merken
+      ansible.builtin.set_fact:
+        ag_team_alle_id: >-
+          {{ ag_team_neu.json.id if ag_team_neu is changed
+             else (ag_teams.json | selectattr('name', 'equalto', 'alle') | first).id }}
+
+    - name: Mitglieder des Teams alle abfragen
+      ansible.builtin.uri:
+        url: "{{ forgejo_api }}/teams/{{ ag_team_alle_id }}/members"
+      register: ag_mitglieder
+
+    - name: Fehlende Schueler ins Team alle aufnehmen
+      ansible.builtin.uri:
+        url: "{{ forgejo_api }}/teams/{{ ag_team_alle_id }}/members/{{ item }}"
+        method: PUT
+        status_code: 204
+      loop: "{{ forgejo_schueler | difference(ag_mitglieder.json | map(attribute='login') | list) }}"
+      changed_when: true

@@ -1,0 +1,15 @@
+# Verwaltet durch Ansible (Repository ag-server)
+services:
+  meshcentral:
+    image: ghcr.io/ylianst/meshcentral:{{ meshcentral_version }}
+    container_name: meshcentral
+    restart: unless-stopped
+    environment:
+      # config.json kommt von Ansible und darf nicht ueberschrieben werden
+      - DYNAMIC_CONFIG=false
+    ports:
+      - "443:443"
+    volumes:
+      - ./data:/opt/meshcentral/meshcentral-data
+      - ./files:/opt/meshcentral/meshcentral-files
+      - ./backups:/opt/meshcentral/meshcentral-backups

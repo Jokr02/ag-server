@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+# Konto {{ clonezilla_user }}: nur SFTP, eingesperrt in {{ clonezilla_chroot }},
+# Anmeldung per Passwort (Clonezilla-Livesystem hat keinen Schluessel).
+Match User {{ clonezilla_user }}
+    PasswordAuthentication yes
+    ChrootDirectory {{ clonezilla_chroot }}
+    ForceCommand internal-sftp -d /images
+    AllowTcpForwarding no
+    X11Forwarding no
+    PermitTTY no
+
+# Match-Block sicher beenden, damit nachfolgende Zeilen wieder fuer alle gelten
+Match all
