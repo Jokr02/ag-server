@@ -8,6 +8,9 @@
 #         Debian-Rechner), danach richtet Ansible den Server ein.
 # Teil 3: Repos ins neue Forgejo pushen, Schlüssel dort eintragen,
 #         Variablen und Veyon-Schlüssel für die Laptops erzeugen.
+# Teil 4: Mesh-ID eintragen.
+# Teil 5: diesen Admin-Laptop selbst einrichten (Rolle lehrer).
+# Teil 6: einen Schüler-Laptop aufnehmen, beliebig oft wiederholbar.
 #
 # Einstellungen per Umgebungsvariable (für Tests):
 #   AG_ORDNER   Zielordner der Repos            (Standard: ~/ag)
@@ -172,7 +175,9 @@ So heißen Inventar und Variablendateien." schule ist_umgebung
   if [ -e "$SERVER_REPO/inventories/$UMGEBUNG" ]; then
     ja_nein "Die Umgebung '$UMGEBUNG' gibt es schon.
 
-Neu abfragen? Die alten Dateien werden umbenannt, nicht gelöscht." \
+Neu abfragen? Die alten Dateien werden umbenannt, nicht gelöscht.
+ACHTUNG: Neue Passwörter passen nicht mehr zu einem Server, der
+schon läuft. Er müsste dann neu aufgebaut werden." \
       || abbruch "Umgebung '$UMGEBUNG' bleibt unverändert."
   fi
 
@@ -561,7 +566,9 @@ forgejo_vorbereiten() {
 ist_laptopzahl() { [[ $1 =~ ^[1-9][0-9]?$ ]]; }
 
 laptop_variablen_schreiben() {
-  local datei=$LAPTOP_REPO/vars/$UMGEBUNG.yml laptops passwort hash i
+  local datei=$LAPTOP_REPO/vars/$UMGEBUNG.yml laptops passwort hash i laptop_domain=ag.internal
+  # Verteilt die FritzBox die Adressen, kennt nur sie die Namen der Laptops
+  if [ "$(wert dhcp_enabled)" != true ]; then laptop_domain=fritz.box; fi
   if [ -e "$datei" ]; then
     if ! ja_nein "Die Laptop-Variablen für '$UMGEBUNG' gibt es schon.
 
@@ -586,12 +593,18 @@ server_fqdn: ag-server.ag.internal
 git_url: ssh://git@ag-server.ag.internal:2222/ag-infra/ag-laptops.git
 apt_proxy_port: 3142
 
+# Benutzer auf dem Admin-Laptop, bekommt die Starter auf den Schreibtisch
+ag_lehrer_user: $(id -un)
+
 ag_konto_passwort_hash: $hash
 
 meshcentral_url: https://mesh.ag.internal
 # Leer = Laptops richten den MeshCentral-Agenten noch nicht ein
 meshcentral_meshid: $(yaml_text <<<"")
 
+# Unter <Name>.<Domain> sucht Veyon die Laptops. Verteilt ag-server die
+# Adressen, ist das ag.internal, sonst fritz.box.
+veyon_domain: $laptop_domain
 ag_laptops:
 EOT
     for ((i = 1; i <= laptops; i++)); do printf '  - ag-client-%02d\n' "$i"; done
@@ -643,6 +656,151 @@ deploy_key_pruefen() {
   echo "    ok       Deploy-Key liest ag-laptops"
 }
 
+# --- Teil 4 bis 6: MeshCentral, Admin-Laptop, Schüler-Laptops ---------------
+
+laptop_konfiguration_laden() {
+  konfiguration_laden
+  LAPTOP_VARS=$LAPTOP_REPO/vars/$UMGEBUNG.yml
+  [ -f "$LAPTOP_VARS" ] || abbruch "vars/$UMGEBUNG.yml fehlt. Bitte zuerst Teil 3."
+}
+
+laptop_vars_pushen() {
+  meldung "Pushe die Änderung nach Forgejo"
+  repo_pushen "$LAPTOP_REPO" ag-laptops "vars/$UMGEBUNG.yml"
+}
+
+ist_meshid() { [[ $1 =~ ^[A-Za-z0-9@\$]{64}$ ]]; }
+
+meshid_eintragen() {
+  local id
+  info "Im Browser dieses Laptops:
+
+1. https://$SERVER_IP öffnen, Zertifikatswarnung bestätigen
+2. Konto 'agadmin' erstellen (das erste Konto wird Admin)
+3. Gerätegruppe 'AG-Laptops' anlegen, 'Mit Agent verwalten'
+4. In der Gruppe die Benutzerzustimmung einstellen: für den Desktop
+   'Benachrichtigen' und 'Zustimmung anfordern'
+5. 'Agent hinzufügen', 'Linux / BSD': Die Mesh-ID ist der lange Text
+   in Anführungszeichen am Ende des Befehls. Kopieren.
+
+Danach hier weiter mit OK." || abbruch "Die Mesh-ID wurde nicht geändert."
+  frage id "Mesh-ID einfügen, ohne Anführungszeichen (64 Zeichen).
+Einfügen im Terminal: Strg+Umschalt+V" "" ist_meshid
+  MESHID=$id python3 - "$LAPTOP_VARS" <<'PYTHON'
+import json, os, re, sys
+pfad = sys.argv[1]
+text = open(pfad, encoding="utf-8").read()
+zeile = "meshcentral_" + "meshid: " + json.dumps(os.environ["MESHID"])
+text, treffer = re.subn(r"(?m)^meshcentral_meshid:.*$", lambda _: zeile, text)
+if treffer != 1:
+    sys.exit("Zeile für die Mesh-ID nicht gefunden")
+open(pfad, "w", encoding="utf-8").write(text)
+PYTHON
+}
+
+# Ein Laptop gehört zu genau einer Umgebung. Schützt z. B. den Test-Aufbau
+# davor, von einem Probelauf überschrieben zu werden.
+umgebung_dieses_laptops_pruefen() {
+  local fakt=/etc/ansible/facts.d/ag.fact andere
+  [ -f "$fakt" ] || return 0
+  andere=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["umgebung"])' "$fakt")
+  [ "$andere" = "$UMGEBUNG" ] \
+    || abbruch "Dieser Laptop gehört schon zur Umgebung '$andere', nicht zu '$UMGEBUNG'."
+}
+
+loest_auf() { [ "$(getent ahostsv4 ag-server.ag.internal | awk 'NR==1 {print $1}')" = "$SERVER_IP" ]; }
+
+dns_sicherstellen() {
+  local verbindung
+  if loest_auf; then return; fi
+  verbindung=$(nmcli -t -f NAME,TYPE con show --active | grep -E ':(802-3-ethernet|802-11-wireless)$' \
+    | head -1 | sed 's/:[^:]*$//; s/\\:/:/g') || true
+  [ -n "$verbindung" ] || abbruch "ag-server.ag.internal wird nicht gefunden. DNS bitte auf $SERVER_IP stellen."
+  ja_nein "Dieser Laptop findet ag-server.ag.internal noch nicht.
+
+Soll die Verbindung '$verbindung' ab jetzt $SERVER_IP als
+DNS-Server benutzen? Andere WLANs bleiben unverändert." \
+    || abbruch "Ohne DNS über ag-server geht es nicht weiter."
+  sudo nmcli con mod "$verbindung" ipv4.dns "$SERVER_IP" ipv4.ignore-auto-dns yes
+  sudo nmcli con up "$verbindung" >/dev/null
+  sleep 3
+  loest_auf || abbruch "ag-server.ag.internal wird immer noch nicht gefunden."
+}
+
+veyon_privat_einrichten() {
+  local ziel=/etc/veyon/keys/private/lehrer/key
+  [ -f "$VEYON_PRIVAT" ] || abbruch "$VEYON_PRIVAT fehlt. Bitte aus dem Passwortmanager wiederherstellen."
+  if sudo test -f "$ziel"; then
+    sudo cat "$ziel" | openssl pkey -pubout 2>/dev/null \
+      | cmp -s - "$LAPTOP_REPO/roles/veyon/files/lehrer_public_key.pem" \
+      || abbruch "Auf diesem Laptop liegt schon ein anderer privater Veyon-Schlüssel: $ziel"
+  else
+    sudo veyon-cli authkeys import lehrer/private "$VEYON_PRIVAT"
+  fi
+  sudo veyon-cli authkeys setaccessgroup lehrer/private "$(id -gn)"
+}
+
+ist_laptopname() { [[ $1 =~ ^[a-z][a-z0-9-]{0,30}[a-z0-9]$ ]]; }
+
+# Trägt den Laptop in ag_laptops ein. Rückgabe 1, wenn er schon dort steht.
+laptop_eintragen() {
+  python3 - "$LAPTOP_VARS" "$1" <<'PYTHON'
+import sys
+pfad, name = sys.argv[1:]
+zeilen = open(pfad, encoding="utf-8").read().splitlines()
+start = zeilen.index("ag_laptops:")
+ende = start + 1
+while ende < len(zeilen) and zeilen[ende].lstrip().startswith("- "):
+    if zeilen[ende].split("- ", 1)[1].strip() == name:
+        sys.exit(1)
+    ende += 1
+zeilen.insert(ende, "  - " + name)
+open(pfad, "w", encoding="utf-8").write("\n".join(zeilen) + "\n")
+PYTHON
+}
+
+laptop_aufnehmen() {
+  local name adresse ssh_opts
+  info "Vorbereitung am neuen Laptop:
+
+1. Grundimage mit Clonezilla aufspielen, starten
+2. Mit dem AG-Netz verbinden und als 'agadmin' anmelden
+3. Im Terminal:
+     sudo apt update && sudo apt install -y openssh-server
+     ip -br a
+4. Die angezeigte Adresse merken
+
+Danach hier weiter mit OK." || abbruch "Es wurde kein Laptop aufgenommen."
+  frage name "Name des Laptops (steht auch auf dem Aufkleber)." ag-client-01 ist_laptopname
+  frage adresse "Aktuelle Adresse des Laptops." "" ist_ip_im_netz
+
+  if ssh-keygen -F "$adresse" >/dev/null 2>&1; then
+    if ja_nein "Unter $adresse war schon einmal ein Gerät bekannt.
+
+Ist das ein neuer oder neu aufgesetzter Laptop?
+Bei Ja wird der alte Fingerabdruck vergessen."; then
+      ssh-keygen -R "$adresse" >/dev/null 2>&1
+    fi
+  fi
+  ssh_opts=(-i "$ADMIN_KEY" -o IdentitiesOnly=yes)
+  meldung "Kopiere den Admin-Schlüssel (Passwort von agadmin auf dem Laptop)"
+  ssh-copy-id -i "$ADMIN_KEY.pub" -o StrictHostKeyChecking=accept-new "agadmin@$adresse"
+  # shellcheck disable=SC2016
+  [ "$(ssh -n "${ssh_opts[@]}" "agadmin@$adresse" \
+    'getent ahostsv4 ag-server.ag.internal | awk "NR==1 {print \$1}"')" = "$SERVER_IP" ] \
+    || abbruch "Der Laptop findet ag-server.ag.internal nicht. DNS im AG-Netz prüfen."
+
+  if laptop_eintragen "$name"; then laptop_vars_pushen; fi
+
+  meldung "Richte $name ein (beim ersten Mal 20 bis 40 Minuten)"
+  echo "    'BECOME password' ist das sudo-Passwort von agadmin auf dem Laptop."
+  (cd "$LAPTOP_REPO" && ansible-playbook bootstrap.yml -i "$adresse," -u agadmin \
+    --private-key "$ADMIN_KEY" -K -e "umgebung=$UMGEBUNG" -e rolle=schueler \
+    -e "laptop_name=$name") \
+    || abbruch "Das Einrichten von $name ist gescheitert. Teil 6 kann wiederholt werden."
+  meldung "$name ist fertig und startet als Schüler-Laptop."
+}
+
 # --- Ablauf ----------------------------------------------------------------
 
 teil1() {
@@ -687,19 +845,62 @@ teil3() {
   echo "    $VEYON_PRIVAT"
 }
 
+teil4() {
+  laptop_konfiguration_laden
+  schluessel_bereitstellen
+  meshid_eintragen
+  laptop_vars_pushen
+  meldung "Teil 4 fertig. Die Laptops holen sich den Agenten beim nächsten Pull."
+}
+
+teil5() {
+  laptop_konfiguration_laden
+  umgebung_dieses_laptops_pruefen
+  ja_nein "Diesen Laptop ($(hostname)) jetzt als Admin-Laptop einrichten?
+
+Er bekommt dieselbe Software wie die Schüler-Laptops, dazu Veyon
+Master und die Starter. Dein Konto $(id -un) bleibt, wie es ist." \
+    || abbruch "Dieser Laptop wurde nicht verändert."
+  dns_sicherstellen
+  meldung "Richte diesen Laptop ein (beim ersten Mal 20 bis 40 Minuten)"
+  echo "    'BECOME password' ist dein eigenes sudo-Passwort auf diesem Laptop."
+  (cd "$LAPTOP_REPO" && ansible-playbook bootstrap.yml -i localhost, -c local -K \
+    -e "umgebung=$UMGEBUNG" -e rolle=lehrer) \
+    || abbruch "Das Einrichten ist gescheitert. Teil 5 kann wiederholt werden."
+  veyon_privat_einrichten
+  meldung "Teil 5 fertig. Bitte einmal ab- und wieder anmelden."
+}
+
+teil6() {
+  laptop_konfiguration_laden
+  schluessel_bereitstellen
+  laptop_aufnehmen
+}
+
+weiter() { ja_nein "$1" || exit 0; }
+
 vorpruefung
 programme_installieren
 repos_holen
 if [ ! -L "$SERVER_REPO/inventories/aktiv" ]; then
   teil1
-  ja_nein "Die Konfiguration ist fertig. Weiter mit Teil 2 (Server anlegen)?" || exit 0
+  weiter "Die Konfiguration ist fertig. Weiter mit Teil 2 (Server anlegen)?"
   teil2
-  ja_nein "Der Server läuft. Weiter mit Teil 3 (Repos und Laptop-Konfiguration)?" || exit 0
+  weiter "Der Server läuft. Weiter mit Teil 3 (Repos und Laptop-Konfiguration)?"
   teil3
+  weiter "Die Repos sind im Forgejo. Weiter mit Teil 4 (MeshCentral)?"
+  teil4
+  weiter "Weiter mit Teil 5 (diesen Admin-Laptop einrichten)?"
+  teil5
 else
-  WAHL=$(dialog_rufen --menu "Aktive Umgebung: $(readlink "$SERVER_REPO/inventories/aktiv")" 16 74 4 \
+  VORWAHL=2
+  if [ -f "$LAPTOP_REPO/vars/$(readlink "$SERVER_REPO/inventories/aktiv").yml" ]; then VORWAHL=6; fi
+  WAHL=$(dialog_rufen --default-item "$VORWAHL" --menu "Aktive Umgebung: $(readlink "$SERVER_REPO/inventories/aktiv")" 18 74 6 \
     1 "Werte neu abfragen, Konfiguration schreiben" \
     2 "Server anlegen und einrichten" \
-    3 "Repos nach Forgejo pushen, Laptops konfigurieren") || exit 0
+    3 "Repos nach Forgejo pushen, Laptops konfigurieren" \
+    4 "Mesh-ID aus MeshCentral eintragen" \
+    5 "Diesen Admin-Laptop einrichten" \
+    6 "Schüler-Laptop aufnehmen") || exit 0
   "teil$WAHL"
 fi
