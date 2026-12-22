@@ -6,6 +6,8 @@
 #         Variablen und Vault schreiben. Am Server ändert Teil 1 nichts.
 # Teil 2: SSH-Schlüssel, Server-VM auf Proxmox (oder vorhandener
 #         Debian-Rechner), danach richtet Ansible den Server ein.
+# Teil 3: Repos ins neue Forgejo pushen, Schlüssel dort eintragen,
+#         Variablen und Veyon-Schlüssel für die Laptops erzeugen.
 #
 # Einstellungen per Umgebungsvariable (für Tests):
 #   AG_ORDNER   Zielordner der Repos            (Standard: ~/ag)
@@ -23,7 +25,11 @@ export PATH="$HOME/.local/bin:$PATH"
 
 TITEL="AG-Einrichtung"
 SERVER_REPO=$AG_ORDNER/ag-server
+LAPTOP_REPO=$AG_ORDNER/ag-laptops
 ADMIN_KEY=$HOME/.ssh/ag_admin
+DEPLOY_KEY=$HOME/.ssh/ag_laptops_deploy
+# Privater Veyon-Schlüssel: liegt außerhalb der Repos, kommt nie ins Git
+VEYON_PRIVAT=$AG_ORDNER/geheim/veyon_lehrer_privat.pem
 
 # Temporäres, wird beim Beenden aufgeräumt
 ARBEIT=$(mktemp -d)
@@ -63,13 +69,13 @@ frage() {
   printf -v "$1" '%s' "$antwort"
 }
 
-# frage_passwort <Variable> <Text>
+# frage_passwort <Variable> <Text> [Mindestlänge]
 frage_passwort() {
-  local eins zwei fehler=""
+  local eins zwei fehler="" min=${3:-12}
   while true; do
-    eins=$(dialog_rufen --passwordbox "$fehler$2"$'\n\nMindestens 12 Zeichen, keine geschweiften Klammern.' 16 74) \
+    eins=$(dialog_rufen --passwordbox "$fehler$2"$'\n\nMindestens '"$min"' Zeichen, keine geschweiften Klammern.' 16 74) \
       || abbruch "Eingabe abgebrochen, es wurde nichts geschrieben."
-    if [ ${#eins} -lt 12 ]; then fehler=$'ZU KURZ.\n\n'; continue; fi
+    if [ ${#eins} -lt "$min" ]; then fehler=$'ZU KURZ.\n\n'; continue; fi
     if [[ $eins == *[{}]* ]]; then fehler=$'Geschweifte Klammern sind nicht erlaubt.\n\n'; continue; fi
     zwei=$(dialog_rufen --passwordbox "Bitte wiederholen:" 16 74) \
       || abbruch "Eingabe abgebrochen, es wurde nichts geschrieben."
@@ -369,16 +375,15 @@ auswahl() {
   printf -v "$variable" '%s' "$antwort"
 }
 
-# Hash des sudo-Passworts aus dem Vault. Der Klartext bleibt in der Pipe.
-sudo_hash() {
+# vault_wert <Name>: einen Wert aus dem Vault ausgeben (nur in Pipe oder Variable!)
+vault_wert() {
   (cd "$SERVER_REPO" && ansible-vault view inventories/aktiv/group_vars/all/vault.yml) \
     | python3 -c 'import json, sys
 for zeile in sys.stdin:
     name, _, wert = zeile.partition(":")
-    if name == "vault_agadmin_sudo_passwort":
+    if name == sys.argv[1]:
         wert = wert.strip()
-        print(json.loads(wert) if wert.startswith("\"") else wert.strip("\x27"))' \
-    | openssl passwd -6 -stdin
+        print(json.loads(wert) if wert.startswith("\"") else wert.strip("\x27"))' "$1"
 }
 
 vm_anlegen() {
@@ -415,7 +420,7 @@ Speicher:      $storage, $disk GB
 RAM:           $ram MB" || abbruch "Es wurde keine VM angelegt."
 
   praefix=${NETZ#*/}
-  hash=$(sudo_hash)
+  hash=$(vault_wert vault_agadmin_sudo_passwort | openssl passwd -6 -stdin)
   ablage=$(pve mktemp -d)
   pve "cat > $ablage/anlegen.sh" < "$SERVER_REPO/werkzeuge/server-vm-anlegen.sh"
   pve "cat > $ablage/key.pub" < "$ADMIN_KEY.pub"
@@ -425,7 +430,10 @@ RAM:           $ram MB" || abbruch "Es wurde keine VM angelegt."
   pve "rm -rf $ablage"
 
   # Neuer Server, neuer Fingerabdruck: einen alten Eintrag vergessen
-  if [ -f "$HOME/.ssh/known_hosts" ]; then ssh-keygen -R "$SERVER_IP" >/dev/null 2>&1 || true; fi
+  if [ -f "$HOME/.ssh/known_hosts" ]; then
+    ssh-keygen -R "$SERVER_IP" >/dev/null 2>&1 || true
+    ssh-keygen -R "[$SERVER_IP]:2222" >/dev/null 2>&1 || true
+  fi
 }
 
 server_ssh() {
@@ -487,6 +495,154 @@ server_pruefen() {
   [ "$FEHLER" -eq 0 ] || abbruch "Nicht alle Dienste antworten."
 }
 
+# --- Teil 3: Repos und Laptop-Konfiguration ---------------------------------
+
+# forgejo <Methode> <Pfad> [JSON]: Antwort in $ARBEIT/antwort, HTTP-Code in CODE.
+# Das Passwort geht über stdin an curl, damit es nicht in der Prozessliste steht.
+forgejo() {
+  local pw=${FORGEJO_PW//\\/\\\\}
+  pw=${pw//\"/\\\"}
+  CODE=$(curl -sS -K - -m 30 -o "$ARBEIT/antwort" -w '%{http_code}' -X "$1" \
+    -H 'Content-Type: application/json' ${3:+--data "$3"} \
+    "http://$SERVER_IP:3000/api/v1$2" <<<"user = \"agadmin:$pw\"") \
+    || abbruch "Forgejo auf $SERVER_IP antwortet nicht."
+}
+
+forgejo_fehler() { abbruch "Forgejo: $1 (HTTP $CODE): $(head -c 300 "$ARBEIT/antwort")"; }
+
+# schluessel_eintragen <API-Pfad> <Titel> <Datei.pub> <nur lesen: true|false>
+schluessel_eintragen() {
+  local inhalt
+  inhalt=$(awk '{print $1, $2}' "$3")
+  forgejo GET "$1"
+  [ "$CODE" = 200 ] || forgejo_fehler "Schlüssel abfragen"
+  if grep -qF "$inhalt" "$ARBEIT/antwort"; then
+    echo "    ist da   Schlüssel $2"
+    return
+  fi
+  forgejo POST "$1" "{\"title\": \"$2\", \"key\": \"$inhalt\", \"read_only\": $4}"
+  [ "$CODE" = 201 ] || forgejo_fehler "Schlüssel $2 eintragen"
+  echo "    neu      Schlüssel $2"
+}
+
+forgejo_vorbereiten() {
+  local repo
+  meldung "Richte Organisation, Repos und Schlüssel in Forgejo ein"
+  FORGEJO_PW=$(vault_wert vault_forgejo_admin_passwort)
+
+  forgejo GET /orgs/ag-infra
+  if [ "$CODE" = 404 ]; then
+    forgejo POST /orgs '{"username": "ag-infra", "visibility": "private"}'
+    [ "$CODE" = 201 ] || forgejo_fehler "Organisation anlegen"
+    echo "    neu      Organisation ag-infra"
+  elif [ "$CODE" != 200 ]; then
+    forgejo_fehler "Organisation abfragen"
+  fi
+
+  for repo in ag-server ag-laptops; do
+    forgejo GET "/repos/ag-infra/$repo"
+    if [ "$CODE" = 404 ]; then
+      forgejo POST /orgs/ag-infra/repos \
+        "{\"name\": \"$repo\", \"private\": true, \"default_branch\": \"main\"}"
+      [ "$CODE" = 201 ] || forgejo_fehler "Repo $repo anlegen"
+      echo "    neu      Repo $repo"
+    elif [ "$CODE" != 200 ]; then
+      forgejo_fehler "Repo $repo abfragen"
+    fi
+  done
+
+  if [ ! -f "$DEPLOY_KEY" ]; then
+    ssh-keygen -q -t ed25519 -N "" -C "ag-laptops deploy (nur lesen)" -f "$DEPLOY_KEY"
+  fi
+  schluessel_eintragen /user/keys "ag-admin" "$ADMIN_KEY.pub" false
+  schluessel_eintragen /repos/ag-infra/ag-laptops/keys "laptops-lesen" "$DEPLOY_KEY.pub" true
+}
+
+ist_laptopzahl() { [[ $1 =~ ^[1-9][0-9]?$ ]]; }
+
+laptop_variablen_schreiben() {
+  local datei=$LAPTOP_REPO/vars/$UMGEBUNG.yml laptops passwort hash i
+  if [ -e "$datei" ]; then
+    if ! ja_nein "Die Laptop-Variablen für '$UMGEBUNG' gibt es schon.
+
+Neu abfragen? Die alte Datei wird dann überschrieben,
+auch die Mesh-ID und die Liste der Laptops."; then
+      meldung "vars/$UMGEBUNG.yml bleibt unverändert"
+      return
+    fi
+  fi
+  frage laptops "Wie viele Schüler-Laptops gibt es (1-99)?
+Sie heißen ag-client-01, ag-client-02 usw. Weitere kannst du
+später aufnehmen." 6 ist_laptopzahl
+  frage_passwort passwort "Passwort für das gemeinsame Konto 'ag' auf den Laptops.
+Alle Kinder kennen es, also nichts Privates nehmen." 6
+  hash=$(openssl passwd -6 -stdin <<<"$passwort" | yaml_text)
+  {
+    cat <<EOT
+# Erzeugt von setup.sh. Änderungen von Hand sind erlaubt.
+# Diese Datei können alle Laptops lesen: keine Passwörter im Klartext!
+domain: ag.internal
+server_fqdn: ag-server.ag.internal
+git_url: ssh://git@ag-server.ag.internal:2222/ag-infra/ag-laptops.git
+apt_proxy_port: 3142
+
+ag_konto_passwort_hash: $hash
+
+meshcentral_url: https://mesh.ag.internal
+# Leer = Laptops richten den MeshCentral-Agenten noch nicht ein
+meshcentral_meshid: $(yaml_text <<<"")
+
+ag_laptops:
+EOT
+    for ((i = 1; i <= laptops; i++)); do printf '  - ag-client-%02d\n' "$i"; done
+  } > "$datei"
+  meldung "vars/$UMGEBUNG.yml geschrieben"
+}
+
+veyon_schluessel_erzeugen() {
+  local oeffentlich=$LAPTOP_REPO/roles/veyon/files/lehrer_public_key.pem
+  if [ ! -f "$VEYON_PRIVAT" ]; then
+    meldung "Erzeuge das Veyon-Schlüsselpaar"
+    (umask 077
+     mkdir -p "$(dirname "$VEYON_PRIVAT")"
+     openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out "$VEYON_PRIVAT")
+  fi
+  mkdir -p "$(dirname "$oeffentlich")"
+  openssl pkey -in "$VEYON_PRIVAT" -pubout -out "$oeffentlich"
+}
+
+# repo_pushen <Ordner> <Name> <Pfade, die committet werden ...>
+repo_pushen() {
+  local ordner=$1 name=$2 url
+  shift 2
+  url="ssh://git@$SERVER_IP:2222/ag-infra/$name.git"
+  cd "$ordner"
+  # Ein geklonter Tag hat keinen Branch, Forgejo und die Laptops brauchen main
+  git symbolic-ref -q HEAD >/dev/null || git switch -q -C main
+  git config user.name >/dev/null || git config user.name "AG Admin"
+  git config user.email >/dev/null || git config user.email "admin@ag.internal"
+  git config core.sshCommand \
+    "ssh -i $ADMIN_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+  if git remote get-url origin >/dev/null 2>&1; then
+    git remote set-url origin "$url"
+  else
+    git remote add origin "$url"
+  fi
+  # -f: Test-Umgebungen stehen teils in der .gitignore
+  git add -f -- "$@"
+  if ! git diff --cached --quiet; then git commit -q -m "Umgebung $UMGEBUNG eingerichtet (setup.sh)"; fi
+  git push -q -u origin main || abbruch "Push von $name nach Forgejo ist gescheitert."
+  echo "    ok       $name"
+}
+
+deploy_key_pruefen() {
+  local url="ssh://git@$SERVER_IP:2222/ag-infra/ag-laptops.git"
+  GIT_SSH_COMMAND="ssh -i $DEPLOY_KEY -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes" \
+    git ls-remote --exit-code "$url" refs/heads/main >/dev/null \
+    || abbruch "Der Deploy-Key kann ag-laptops nicht lesen."
+  echo "    ok       Deploy-Key liest ag-laptops"
+}
+
 # --- Ablauf ----------------------------------------------------------------
 
 teil1() {
@@ -515,6 +671,22 @@ Worauf soll ag-server laufen?" 16 74 3 \
   meldung "Teil 2 fertig. ag-server läuft auf $SERVER_IP."
 }
 
+teil3() {
+  konfiguration_laden
+  head -1 "$SERVER_REPO/inventories/aktiv/group_vars/all/vault.yml" | grep -q 'ANSIBLE_VAULT' \
+    || abbruch "vault.yml ist nicht verschlüsselt. So wird sie nicht gepusht."
+  schluessel_bereitstellen
+  laptop_variablen_schreiben
+  veyon_schluessel_erzeugen
+  forgejo_vorbereiten
+  meldung "Pushe die Repos nach Forgejo"
+  repo_pushen "$SERVER_REPO" ag-server "inventories/$UMGEBUNG"
+  repo_pushen "$LAPTOP_REPO" ag-laptops "vars/$UMGEBUNG.yml" roles/veyon/files/lehrer_public_key.pem
+  deploy_key_pruefen
+  meldung "Teil 3 fertig. Bitte auch im Passwortmanager sichern:"
+  echo "    $VEYON_PRIVAT"
+}
+
 vorpruefung
 programme_installieren
 repos_holen
@@ -522,9 +694,12 @@ if [ ! -L "$SERVER_REPO/inventories/aktiv" ]; then
   teil1
   ja_nein "Die Konfiguration ist fertig. Weiter mit Teil 2 (Server anlegen)?" || exit 0
   teil2
+  ja_nein "Der Server läuft. Weiter mit Teil 3 (Repos und Laptop-Konfiguration)?" || exit 0
+  teil3
 else
   WAHL=$(dialog_rufen --menu "Aktive Umgebung: $(readlink "$SERVER_REPO/inventories/aktiv")" 16 74 4 \
     1 "Werte neu abfragen, Konfiguration schreiben" \
-    2 "Server anlegen und einrichten") || exit 0
+    2 "Server anlegen und einrichten" \
+    3 "Repos nach Forgejo pushen, Laptops konfigurieren") || exit 0
   "teil$WAHL"
 fi
