@@ -675,7 +675,8 @@ meshid_eintragen() {
   local id
   info "Im Browser dieses Laptops:
 
-1. https://$SERVER_IP öffnen, Zertifikatswarnung bestätigen
+1. https://mesh.ag.internal öffnen (nicht die IP-Adresse),
+   Zertifikatswarnung bestätigen
 2. Konto 'agadmin' erstellen (das erste Konto wird Admin)
 3. Gerätegruppe 'AG-Laptops' anlegen, 'Mit Agent verwalten'
 4. In der Gruppe die Benutzerzustimmung einstellen: für den Desktop
@@ -847,6 +848,9 @@ teil3() {
 
 teil4() {
   laptop_konfiguration_laden
+  # MeshCentral nimmt Anmeldungen nur unter seinem Namen an, nicht per IP
+  umgebung_dieses_laptops_pruefen
+  dns_sicherstellen
   schluessel_bereitstellen
   meshid_eintragen
   laptop_vars_pushen
