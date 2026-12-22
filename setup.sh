@@ -15,14 +15,14 @@
 # Einstellungen per Umgebungsvariable (für Tests):
 #   AG_ORDNER   Zielordner der Repos            (Standard: ~/ag)
 #   AG_QUELLE   Ort der öffentlichen Repos      (Standard: GitHub)
-#   AG_VERSION  Tag oder Branch                 (Standard: main)
+#   AG_VERSION  Tag oder Branch                 (Standard: v1.0)
 #   ANSIBLE_VAULT_PASSWORD_FILE  Vault-Passwort (Standard: ~/.ag-vault-pass)
 set -euo pipefail
 
 GITHUB_KONTO="Jokr02"
 AG_ORDNER=${AG_ORDNER:-$HOME/ag}
 AG_QUELLE=${AG_QUELLE:-https://github.com/$GITHUB_KONTO}
-AG_VERSION=${AG_VERSION:-main}
+AG_VERSION=${AG_VERSION:-v1.0}
 export ANSIBLE_VAULT_PASSWORD_FILE=${ANSIBLE_VAULT_PASSWORD_FILE:-$HOME/.ag-vault-pass}
 export PATH="$HOME/.local/bin:$PATH"
 
@@ -679,9 +679,7 @@ meshid_eintragen() {
    Zertifikatswarnung bestätigen
 2. Konto 'agadmin' erstellen (das erste Konto wird Admin)
 3. Gerätegruppe 'AG-Laptops' anlegen, 'Mit Agent verwalten'
-4. In der Gruppe die Benutzerzustimmung einstellen: für den Desktop
-   'Benachrichtigen' und 'Zustimmung anfordern'
-5. 'Agent hinzufügen', 'Linux / BSD': Die Mesh-ID ist der lange Text
+4. 'Agent hinzufügen', 'Linux / BSD': Die Mesh-ID ist der lange Text
    in Anführungszeichen am Ende des Befehls. Kopieren.
 
 Danach hier weiter mit OK." || abbruch "Die Mesh-ID wurde nicht geändert."

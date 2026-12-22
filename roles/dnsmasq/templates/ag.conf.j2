@@ -13,6 +13,8 @@ no-resolv
 server={{ s }}
 {% endfor %}
 # Lokale Domain wird nur hier beantwortet
+# /etc/hosts des Servers nicht ausliefern (cloud-init traegt dort 127.0.1.1 ein)
+no-hosts
 local=/{{ domain }}/
 domain={{ domain }}
 expand-hosts
