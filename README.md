@@ -31,7 +31,7 @@ Die Laptops holen sich ihre Konfiguration alle 30 Minuten selbst
 Auf dem Admin-Laptop, als normaler Benutzer:
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/DEIN-NAME/ag-server/v1.0/setup.sh)"
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/Jokr02/ag-server/v1.0/setup.sh)"
 ```
 
 Der Assistent geht diese Teile durch und fragt dazwischen, ob es weitergehen
