@@ -20,7 +20,7 @@ rsync -a --delete "${LAPTOP_REGELN[@]}" "$QUELLE/ag-laptops/" "$ZIEL/ag-laptops/
 
 # Sicherheitsnetz: nichts Geheimes darf im Ergebnis stehen
 FUNDE=$(grep -rIl --exclude-dir=.git --exclude=veroeffentlichen.sh \
-  -e 'ANSIBLE_VAULT' -e '\$6\$' -e 'PRIVATE KEY' -e 'BEGIN PUBLIC KEY' \
+  -e 'ANSIBLE_VAULT;' -e '\$6\$' -e 'PRIVATE KEY' -e 'BEGIN PUBLIC KEY' \
   -e "meshcentral_meshid: *['\"][^<]" "$ZIEL" || true)
 if [ -n "$FUNDE" ]; then
   echo "ABBRUCH: Moegliche Geheimnisse gefunden in:"

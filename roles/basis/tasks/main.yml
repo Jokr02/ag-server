@@ -38,3 +38,15 @@
     group: root
     mode: "0644"
   notify: SSH pruefen und neu laden
+
+- name: Passwortstatus des Admin-Kontos lesen
+  ansible.builtin.command: "passwd -S {{ ansible_user }}"
+  register: basis_passwortstatus
+  changed_when: false
+  check_mode: false
+
+- name: Sudo ohne Passwort (von cloud-init) entfernen
+  ansible.builtin.file:
+    path: /etc/sudoers.d/90-cloud-init-users
+    state: absent
+  when: basis_passwortstatus.stdout.split()[1] == 'P'
