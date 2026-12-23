@@ -15,14 +15,14 @@
 # Einstellungen per Umgebungsvariable (für Tests):
 #   AG_ORDNER   Zielordner der Repos            (Standard: ~/ag)
 #   AG_QUELLE   Ort der öffentlichen Repos      (Standard: GitHub)
-#   AG_VERSION  Tag oder Branch                 (Standard: v1.0)
+#   AG_VERSION  Tag oder Branch                 (Standard: v1.1)
 #   ANSIBLE_VAULT_PASSWORD_FILE  Vault-Passwort (Standard: ~/.ag-vault-pass)
 set -euo pipefail
 
 GITHUB_KONTO="Jokr02"
 AG_ORDNER=${AG_ORDNER:-$HOME/ag}
 AG_QUELLE=${AG_QUELLE:-https://github.com/$GITHUB_KONTO}
-AG_VERSION=${AG_VERSION:-v1.0}
+AG_VERSION=${AG_VERSION:-v1.1}
 export ANSIBLE_VAULT_PASSWORD_FILE=${ANSIBLE_VAULT_PASSWORD_FILE:-$HOME/.ag-vault-pass}
 export PATH="$HOME/.local/bin:$PATH"
 
